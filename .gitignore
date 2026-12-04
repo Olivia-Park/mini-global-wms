@@ -1,0 +1,14 @@
+# Maven 빌드 결과물
+target/
+
+# IntelliJ 설정 (사람마다 다르므로 저장소에 올리지 않음)
+.idea/
+*.iml
+out/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# 로그
+*.log

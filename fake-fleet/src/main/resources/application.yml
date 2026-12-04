@@ -1,0 +1,17 @@
+# 가짜 플릿 매니저 설정
+server:
+  port: 9090
+
+spring:
+  application:
+    name: fake-fleet
+  jackson:
+    time-zone: UTC
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+
+# 작업 결과를 알려줄 WMS 콜백 주소 (12/5에 사용)
+wms:
+  callback-url: http://localhost:8080/api/amr/callbacks

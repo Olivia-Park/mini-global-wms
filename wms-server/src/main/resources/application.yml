@@ -1,0 +1,29 @@
+# WMS 서버 설정
+server:
+  port: 8080
+
+spring:
+  application:
+    name: wms-server
+  datasource:
+    # 내 PC의 SQL Server(기본 인스턴스, 1433 포트)에 있는 MiniWms DB에 접속
+    #  - encrypt=true: 접속 구간 암호화 (드라이버 기본값)
+    #  - trustServerCertificate=true: 로컬 SQL Server는 정식 인증서가 없어서, 인증서 검사를 건너뜀. 로컬 개발 전용 설정
+    url: ${DB_URL:jdbc:sqlserver://localhost:1433;databaseName=MiniWms;encrypt=true;trustServerCertificate=true}
+    username: ${DB_USERNAME:wms_app}
+    # 로컬 개발 전용 기본값. db/01_create_database.sql에서 정한 비밀번호와 같아야 한다.
+    # 실제 운영이라면 비밀번호를 파일에 쓰지 않고 환경변수(DB_PASSWORD)로만 넣는다.
+    password: ${DB_PASSWORD:ChangeMe!2026}
+
+  jackson:
+    # 시간은 UTC로 주고받는다 (요구사항 N-07). 화면에서 법인 현지 시간으로 바꿔 보여준다.
+    time-zone: UTC
+
+# Swagger 화면 주소: http://localhost:8080/swagger-ui.html
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+
+# 가짜 플릿 매니저 주소 (12/5에 사용)
+fleet:
+  base-url: http://localhost:9090

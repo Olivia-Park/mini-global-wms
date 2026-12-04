@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  루트 pom: 두 프로젝트(wms-server, fake-fleet)를 한 번에 열고 빌드하기 위한 묶음.
+  IntelliJ에서 이 파일을 열면 두 모듈이 함께 인식된다.
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>com.jiwon</groupId>
+    <artifactId>mini-global-wms</artifactId>
+    <version>0.1.0</version>
+    <packaging>pom</packaging>
+    <name>Mini Global WMS</name>
+
+    <modules>
+        <module>wms-server</module>
+        <module>fake-fleet</module>
+    </modules>
+</project>
