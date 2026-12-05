@@ -12,6 +12,12 @@ springdoc:
   swagger-ui:
     path: /swagger-ui.html
 
-# 작업 결과를 알려줄 WMS 콜백 주소 (12/5에 사용)
+# 작업 결과를 알려줄 WMS 콜백 주소
 wms:
   callback-url: http://localhost:8080/api/amr/callbacks
+
+# 로봇 시뮬레이션 시간
+fleet:
+  sim:
+    assign-delay-ms: 2000   # 지시 접수 후 로봇 배정·출발까지 2초
+    move-delay-ms: 5000     # 출발 후 도착·하역까지 5초

@@ -17,6 +17,12 @@ public class PlantRepository {
         this.jdbc = jdbc;
     }
 
+    /** 법인의 시간대 (예: Asia/Seoul). 작업번호의 날짜를 현지 날짜로 붙일 때 쓴다 */
+    public String findTimeZone(String plantCode) {
+        return jdbc.queryForObject(
+                "SELECT time_zone FROM dbo.PLANT WHERE plant_code = ?", String.class, plantCode);
+    }
+
     public List<Plant> findAll() {
         String sql = """
                 SELECT plant_code, plant_name, time_zone

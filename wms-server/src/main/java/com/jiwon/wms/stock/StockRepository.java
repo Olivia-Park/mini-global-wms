@@ -71,6 +71,53 @@ public class StockRepository {
     }
 
     /**
+     * 재고 예약 (출고 지시 때). 가용 재고가 충분할 때만 reserved_qty를 올린다.
+     *
+     * "확인하고 → 올리기"를 두 문장으로 나누면, 두 요청이 동시에 "충분하네?" 하고 둘 다 예약해서
+     * 가용 재고보다 많이 묶일 수 있다. 조건을 WHERE에 넣어 한 문장으로 처리하면 DB가 한 줄씩 차례로
+     * 처리하므로 안전하다. (요구사항 N-03)
+     *
+     * @return 1이면 예약 성공, 0이면 재고 부족(또는 해당 재고 없음)
+     */
+    public int reserve(String plantCode, String locCode, String itemCode, String lotNo, int qty) {
+        String sql = """
+                UPDATE dbo.STOCK
+                   SET reserved_qty = reserved_qty + :qty, updated_at = SYSUTCDATETIME()
+                 WHERE plant_code = :plant AND loc_code = :loc AND item_code = :item AND lot_no = :lot
+                   AND qty - reserved_qty >= :qty
+                """;
+        return jdbc.update(sql, keyParams(plantCode, locCode, itemCode, lotNo).addValue("qty", qty));
+    }
+
+    /** 예약 해제 (로봇 실패·작업 취소 때). 실제 수량은 그대로, 묶어둔 것만 푼다 */
+    public int releaseReservation(String plantCode, String locCode, String itemCode, String lotNo, int qty) {
+        String sql = """
+                UPDATE dbo.STOCK
+                   SET reserved_qty = reserved_qty - :qty, updated_at = SYSUTCDATETIME()
+                 WHERE plant_code = :plant AND loc_code = :loc AND item_code = :item AND lot_no = :lot
+                   AND reserved_qty >= :qty
+                """;
+        return jdbc.update(sql, keyParams(plantCode, locCode, itemCode, lotNo).addValue("qty", qty));
+    }
+
+    /** 예약분 확정 차감 (로봇 완료 때). 실제 수량과 예약 수량을 함께 줄인다 */
+    public int consumeReserved(String plantCode, String locCode, String itemCode, String lotNo, int qty) {
+        String sql = """
+                UPDATE dbo.STOCK
+                   SET qty = qty - :qty, reserved_qty = reserved_qty - :qty, updated_at = SYSUTCDATETIME()
+                 WHERE plant_code = :plant AND loc_code = :loc AND item_code = :item AND lot_no = :lot
+                   AND reserved_qty >= :qty
+                """;
+        return jdbc.update(sql, keyParams(plantCode, locCode, itemCode, lotNo).addValue("qty", qty));
+    }
+
+    private MapSqlParameterSource keyParams(String plantCode, String locCode, String itemCode, String lotNo) {
+        return new MapSqlParameterSource()
+                .addValue("plant", plantCode).addValue("loc", locCode)
+                .addValue("item", itemCode).addValue("lot", lotNo);
+    }
+
+    /**
      * 재고 증가. 같은 (법인·로케이션·품목·로트) 줄이 있으면 수량을 더하고, 없으면 새 줄을 만든다.
      *
      * MERGE = "있으면 UPDATE, 없으면 INSERT"를 한 문장으로 처리하는 SQL Server 문법.

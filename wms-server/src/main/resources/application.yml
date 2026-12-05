@@ -24,6 +24,10 @@ springdoc:
   swagger-ui:
     path: /swagger-ui.html
 
-# 가짜 플릿 매니저 주소 (12/5에 사용)
+# 가짜 플릿 매니저 연결 설정
 fleet:
   base-url: http://localhost:9090
+  # 접속 자체가 안 되면 2초, 접속은 됐는데 응답이 없으면 5초 만에 포기한다 (요구사항 N-05)
+  # 시간 제한이 없으면 로봇 쪽이 멈췄을 때 WMS 출고 요청도 끝없이 기다리며 같이 멈춘다
+  connect-timeout-ms: 2000
+  read-timeout-ms: 5000
