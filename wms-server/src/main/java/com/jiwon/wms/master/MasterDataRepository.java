@@ -3,10 +3,12 @@ package com.jiwon.wms.master;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
 import java.util.Optional;
 
 /**
- * 기준정보(법인·품목·로케이션)가 실제로 있는지 확인하는 조회 모음.
+ * 기준정보(법인·품목·로케이션) 조회 모음.
+ * 존재 여부 확인(검증용)과, 관리자 화면의 선택 목록용 조회가 있다.
  */
 @Repository
 public class MasterDataRepository {
@@ -38,5 +40,29 @@ public class MasterDataRepository {
                         """,
                 (rs, rowNum) -> rs.getString("loc_type"), plantCode, locCode)
                 .stream().findFirst();
+    }
+
+    /** 품목 전체 (관리자 화면의 입고 품목 선택 목록) */
+    public List<Item> findItems() {
+        return jdbc.query("SELECT item_code, item_name, unit FROM dbo.ITEM ORDER BY item_code",
+                (rs, rowNum) -> new Item(rs.getString("item_code"), rs.getString("item_name"), rs.getString("unit")));
+    }
+
+    /** 한 법인의 사용 중인 로케이션 (관리자 화면의 로케이션 선택 목록) */
+    public List<Location> findActiveLocations(String plantCode) {
+        return jdbc.query("""
+                        SELECT loc_code, loc_type, zone
+                          FROM dbo.LOCATION
+                         WHERE plant_code = ? AND active = 1
+                         ORDER BY loc_type DESC, loc_code
+                        """,
+                (rs, rowNum) -> new Location(rs.getString("loc_code"), rs.getString("loc_type"), rs.getString("zone")),
+                plantCode);
+    }
+
+    public record Item(String itemCode, String itemName, String unit) {
+    }
+
+    public record Location(String locCode, String locType, String zone) {
     }
 }
