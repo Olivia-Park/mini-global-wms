@@ -51,7 +51,8 @@ public class TransportRetryScheduler {
         }
     }
 
-    private boolean isDue(TransportOrder order, Instant now) {
+    /** 보낼 때가 됐는지 판단. 테스트에서 직접 확인할 수 있게 private 대신 package-private(같은 패키지에서만 접근)으로 둔다 */
+    boolean isDue(TransportOrder order, Instant now) {
         int retry = order.retryCount();
         if (retry == 0) {
             return order.createdAt().plusMillis(orphanAfterMs).isBefore(now);

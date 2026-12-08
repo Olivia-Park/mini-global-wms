@@ -3,7 +3,7 @@
 국내·해외 공장 창고의 재고를 관리하고, AMR(자율이동로봇)에게 이송을 지시하고 완료 보고를 받는 **미니 창고관리시스템(WMS)** 입니다.
 정상 흐름보다 **연동이 실패했을 때 재고가 틀어지지 않게 하는 것**에 가장 많은 시간을 들였습니다.
 
-`Java 21` `Spring Boot 3.5` `JdbcTemplate` `MS-SQL (T-SQL)` `REST API` `HTML + JavaScript`
+`Java 21` `Spring Boot 3.5` `JdbcTemplate` `MS-SQL (T-SQL)` `REST API` `JUnit 5` `Mockito` `HTML + JavaScript`
 
 ![관리자 화면](docs/images/admin.png)
 
@@ -124,7 +124,24 @@ stateDiagram-v2
 
 ## 테스트
 
-모든 테스트는 실제 서버와 DB를 띄워 API를 호출하는 방식으로 진행하고, 날짜별로 기록했습니다.
+테스트는 두 가지로 나눴습니다.
+
+**1. 자동 단위 테스트 (JUnit 5 + Mockito, 26개, 약 4초)**
+DB와 플릿 매니저를 가짜 객체로 바꿔 끼우고, 핵심 업무 규칙만 빠르게 검사합니다. 코드를 고칠 때마다 돌려서 규칙이 깨지지 않았는지 확인합니다.
+
+| 테스트 | 검사하는 규칙 |
+| --- | --- |
+| `TransportDispatcherTest` | 202 → 전송 완료 / 5xx·429·응답 없음 → 재시도 / 재시도 소진·4xx → 확인 필요 |
+| `TransportRetrySchedulerTest` | 재시도 간격 1·2·4초(지수 백오프), 전송 기록 없는 작업 15초 뒤 재전송 |
+| `AmrCallbackServiceTest` | 같은 완료 보고가 두 번 와도 재고는 한 번만 이동, 실패 시 예약 해제 |
+| `TransportAdminServiceTest` | 재전송·취소는 확인 필요 상태에서만 허용 |
+| `IssueServiceTest` | 재고 부족 메시지, 출고 규칙, 작업번호에 법인 현지 날짜 사용 (실제로 겪은 버그의 재발 방지) |
+| `ApiErrorFormatTest` | 오류 응답이 항상 `{code, message}` 형식 (웹 계층 테스트) |
+
+실행: IntelliJ에서 `wms-server/src/test/java` 우클릭 → 테스트 실행, 또는 `mvn test`
+
+**2. 시나리오 테스트 (실제 서버 + MS-SQL)**
+DB 잠금, 트랜잭션, 서버 간 통신처럼 가짜 객체로는 확인할 수 없는 부분은 두 서버와 DB를 실제로 띄우고 API를 호출해 확인했습니다. 날짜별로 기록했습니다.
 
 | 문서 | 내용 | 결과 |
 | --- | --- | --- |
@@ -175,10 +192,11 @@ stateDiagram-v2
 - [x] 12/5 출고·재고 예약, 이송 작업, AMR 콜백, 가짜 플릿 매니저, 연동 로그
 - [x] 12/6 장애 대비: 자동 재시도, 대사 배치, 재전송·취소, 장애 모드
 - [x] 12/7 관리자 화면, 기준정보 API, 장애 모드 중계 API — 테스트: [docs/DAY5_TEST.md](docs/DAY5_TEST.md)
+- [x] 12/8 GitHub 공개, 화면 캡처·시연 GIF, 자동 단위 테스트 26개(JUnit 5 + Mockito)
 
 ## 다음 단계 (이번 범위에서 뺀 것)
 - 로그인·권한 (작업자 / 관리자 구분)
-- 자동화 테스트 코드 (지금은 수동 API 테스트 기록) — JUnit + Testcontainers로 MS-SQL 통합 테스트
+- DB까지 포함한 자동 통합 테스트 — Testcontainers로 테스트용 MS-SQL을 띄워 동시 출고·트랜잭션 검증
 - SAP 등 ERP 연동, 피킹 경로 최적화, 다국어 화면
 - 같은 기능의 C#(.NET) 버전 비교 구현
 - Spring Boot 4.x 업그레이드 (3.5는 2026년 6월 오픈소스 지원 종료)
