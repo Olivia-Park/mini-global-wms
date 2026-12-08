@@ -1,0 +1,913 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini Global WMS · 관리자</title>
+<!--
+  Mini Global WMS 관리자 화면 (F-16, F-17)
+  - 별도 빌드 도구 없이 HTML + CSS + 순수 JavaScript 한 파일. WMS 서버(8080)가 정적 파일로 제공한다.
+  - 화면은 WMS API만 호출한다. 플릿 매니저 장애 모드도 WMS의 /api/admin/fleet-chaos 를 거친다.
+  - 서버는 시간을 UTC로 준다. 화면이 선택한 법인의 시간대로 바꿔서 보여준다 (N-07).
+-->
+<style>
+  :root {
+    --bg: #f3f4f1;
+    --panel: #ffffff;
+    --ink: #1c1f1d;
+    --ink-2: #4c524e;
+    --ink-3: #8a908c;
+    --line: #e2e4df;
+    --line-2: #eef0eb;
+    --accent: #1f5f4a;
+    --accent-soft: #e4efe9;
+    --gray: #6b7280;  --gray-bg: #eef0f2;
+    --blue: #1d5fbf;  --blue-bg: #e5eefb;
+    --amber: #a15c00; --amber-bg: #fdf1dc;
+    --green: #17733f; --green-bg: #e2f3e8;
+    --red: #b42318;   --red-bg: #fde8e6;
+    --orange: #c2410c; --orange-bg: #ffedd5;
+    --mono: "Cascadia Mono", Consolas, "D2Coding", ui-monospace, monospace;
+    --sans: "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }  /* form의 display:grid가 hidden 속성을 덮어쓰지 않게 */
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 13px/1.5 var(--sans); }
+  button, input, select { font: inherit; color: inherit; }
+  .mono { font-family: var(--mono); font-size: 12px; }
+  .muted { color: var(--ink-3); }
+
+  /* ---------- 상단 바 ---------- */
+  header {
+    position: sticky; top: 0; z-index: 10;
+    display: flex; align-items: center; gap: 20px; flex-wrap: wrap;
+    padding: 12px 24px; background: #17201c; color: #e9ece8;
+  }
+  .brand { display: flex; align-items: baseline; gap: 8px; }
+  .brand b { font-size: 15px; letter-spacing: .2px; }
+  .brand span { font-size: 12px; color: #9fb0a7; }
+  .plants { display: flex; gap: 4px; background: #24302a; padding: 3px; border-radius: 8px; }
+  .plants button {
+    border: 0; background: transparent; color: #c5cfc9; padding: 5px 12px; border-radius: 6px; cursor: pointer;
+  }
+  .plants button.on { background: #e9ece8; color: #17201c; font-weight: 600; }
+  .clock { display: flex; flex-direction: column; line-height: 1.25; }
+  .clock .local { font-family: var(--mono); font-size: 14px; }
+  .clock .sub { font-size: 11px; color: #9fb0a7; }
+  .health { margin-left: auto; display: flex; gap: 14px; font-size: 12px; color: #c5cfc9; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; background: #6b7280; }
+  .dot.up { background: #3ccf7a; box-shadow: 0 0 0 3px rgba(60, 207, 122, .18); }
+  .dot.down { background: #f0564a; box-shadow: 0 0 0 3px rgba(240, 86, 74, .2); }
+
+  main { padding: 18px 24px 40px; max-width: 1560px; margin: 0 auto; }
+
+  /* ---------- 요약 숫자 ---------- */
+  .kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-bottom: 16px; }
+  .kpi { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .kpi .label { font-size: 12px; color: var(--ink-2); }
+  .kpi .value { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .kpi .hint { font-size: 11px; color: var(--ink-3); }
+  .kpi.alert { border-color: #f3b4ab; background: #fff7f5; }
+  .kpi.alert .value { color: var(--red); }
+
+  .grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 16px; align-items: start; }
+  .col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .card-h { display: flex; align-items: center; gap: 10px; padding: 11px 14px; border-bottom: 1px solid var(--line-2); }
+  .card-h h2 { margin: 0; font-size: 13px; font-weight: 700; }
+  .card-h .desc { font-size: 12px; color: var(--ink-3); }
+  .card-h .right { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+  .card-b { padding: 12px 14px; }
+
+  /* ---------- 표 ---------- */
+  .tbl-wrap { max-height: 360px; overflow: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { padding: 7px 10px; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--line-2); }
+  th { position: sticky; top: 0; background: #fafbf9; font-size: 11.5px; font-weight: 600; color: var(--ink-2); z-index: 1; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tbody tr { cursor: pointer; }
+  tbody tr:hover { background: #f7f8f5; }
+  tbody tr.sel { background: var(--accent-soft); }
+  tbody tr.flash { animation: flash 1.2s ease-out; }
+  @keyframes flash { from { background: #fff4c2; } to { background: transparent; } }
+  .empty { padding: 22px; text-align: center; color: var(--ink-3); }
+
+  /* ---------- 상태 표시 ---------- */
+  .chip { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border-radius: 99px; font-size: 11.5px; font-weight: 600; }
+  .chip::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .s-CREATED { color: var(--gray); background: var(--gray-bg); }
+  .s-SENT { color: var(--blue); background: var(--blue-bg); }
+  .s-IN_PROGRESS { color: var(--amber); background: var(--amber-bg); }
+  .s-IN_PROGRESS::before { animation: pulse 1s infinite; }
+  .s-COMPLETED { color: var(--green); background: var(--green-bg); }
+  .s-FAILED { color: var(--red); background: var(--red-bg); }
+  .s-NEEDS_CHECK { color: #fff; background: var(--orange); }
+  .s-CANCELED { color: var(--ink-3); background: var(--line-2); text-decoration: line-through; }
+  .t-RECEIPT { color: var(--blue); } .t-MOVE { color: var(--green); } .t-ADJUST { color: var(--amber); }
+  @keyframes pulse { 50% { opacity: .25; } }
+  .avail-0 { color: var(--ink-3); }
+
+  /* ---------- 입력 ---------- */
+  .tabs { display: flex; gap: 2px; }
+  .tabs button { border: 0; background: transparent; padding: 4px 10px; border-radius: 6px; cursor: pointer; color: var(--ink-2); }
+  .tabs button.on { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+  form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
+  label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--ink-2); }
+  label.full { grid-column: 1 / -1; }
+  input, select { border: 1px solid #d3d6d0; border-radius: 6px; padding: 6px 8px; background: #fff; min-width: 0; }
+  input:focus, select:focus { outline: 2px solid #9cc5b4; border-color: var(--accent); }
+  .actions { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; }
+  .btn { border: 1px solid #cfd3cc; background: #fff; border-radius: 6px; padding: 6px 12px; cursor: pointer; font-weight: 600; }
+  .btn:hover { background: #f4f5f2; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary:hover { background: #184d3c; }
+  .btn.danger { color: var(--red); border-color: #f0b8b1; }
+  .btn.small { padding: 3px 9px; font-size: 12px; }
+  .btn:disabled { opacity: .4; cursor: not-allowed; }
+  .formnote { font-size: 11.5px; color: var(--ink-3); }
+
+  /* ---------- 작업 상세 ---------- */
+  .detail-empty { padding: 26px; text-align: center; color: var(--ink-3); }
+  .facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 16px; margin-bottom: 12px; }
+  .facts div { min-width: 0; }
+  .facts dt { font-size: 11px; color: var(--ink-3); }
+  .facts dd { margin: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .banner { border-radius: 8px; padding: 9px 12px; margin-bottom: 12px; font-size: 12.5px; }
+  .banner.err { background: var(--red-bg); color: #8a1c12; }
+  .banner.old { background: var(--line-2); color: var(--ink-2); }
+  .banner.warn { background: var(--orange-bg); color: #8a2d07; }
+  .ops { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
+  .ops input { flex: 1; min-width: 180px; }
+  .timeline { list-style: none; margin: 0; padding: 0 0 0 4px; }
+  .timeline li { position: relative; padding: 0 0 12px 20px; border-left: 2px solid var(--line); }
+  .timeline li:last-child { border-left-color: transparent; }
+  .timeline li::before {
+    content: ""; position: absolute; left: -6px; top: 3px; width: 10px; height: 10px; border-radius: 50%;
+    background: #fff; border: 2px solid var(--ink-3);
+  }
+  .timeline li.ok::before { border-color: var(--green); }
+  .timeline li.bad::before { border-color: var(--red); background: var(--red-bg); }
+  .timeline li.in::before { border-color: var(--blue); }
+  .tl-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  .tl-dir { font-size: 11px; font-weight: 700; padding: 0 6px; border-radius: 4px; }
+  .tl-dir.OUTBOUND { background: var(--accent-soft); color: var(--accent); }
+  .tl-dir.INBOUND { background: var(--blue-bg); color: var(--blue); }
+  .tl-body { margin-top: 3px; font-family: var(--mono); font-size: 11.5px; color: var(--ink-2); word-break: break-all; }
+  details summary { cursor: pointer; font-size: 11.5px; color: var(--ink-3); }
+
+  /* ---------- 장애 모드 ---------- */
+  .chaos { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+  .chaos .ctl { border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+  .chaos .ctl.active { border-color: #f3a37f; background: #fff8f3; }
+  .chaos .ctl b { display: block; font-size: 12.5px; }
+  .chaos .ctl small { display: block; color: var(--ink-3); font-size: 11px; min-height: 30px; }
+  .chaos .row { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+  .chaos input[type=range] { flex: 1; padding: 0; border: 0; accent-color: var(--orange); }
+  .chaos output { font-family: var(--mono); width: 48px; text-align: right; }
+  .switch { position: relative; width: 38px; height: 22px; flex: none; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .switch span { position: absolute; inset: 0; background: #cfd3cc; border-radius: 99px; cursor: pointer; transition: .15s; }
+  .switch span::after { content: ""; position: absolute; left: 3px; top: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: .15s; }
+  .switch input:checked + span { background: var(--orange); }
+  .switch input:checked + span::after { transform: translateX(16px); }
+  .presets { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 12px; align-items: center; }
+  .presets .label { font-size: 12px; color: var(--ink-2); margin-right: 4px; }
+  .chaos-badge { font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 99px; background: var(--line-2); color: var(--ink-2); }
+  .chaos-badge.on { background: var(--orange); color: #fff; }
+
+  /* ---------- 알림 ---------- */
+  #toasts { position: fixed; right: 20px; bottom: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 50; }
+  .toast { min-width: 260px; max-width: 420px; padding: 10px 14px; border-radius: 8px; background: #17201c; color: #fff; box-shadow: 0 6px 20px rgba(0,0,0,.18); font-size: 12.5px; animation: up .2s ease-out; }
+  .toast.err { background: #8a1c12; }
+  .toast b { display: block; margin-bottom: 2px; }
+  @keyframes up { from { transform: translateY(8px); opacity: 0; } }
+
+  @media (max-width: 1100px) {
+    .grid { grid-template-columns: 1fr; }
+    .kpis { grid-template-columns: repeat(3, 1fr); }
+    .chaos { grid-template-columns: repeat(2, 1fr); }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand"><b>Mini Global WMS</b><span>관리자</span></div>
+  <div class="plants" id="plants"></div>
+  <div class="clock">
+    <span class="local" id="clockLocal">--</span>
+    <span class="sub" id="clockSub">--</span>
+  </div>
+  <div class="health">
+    <span title="WMS 서버와 MS-SQL 연결"><i class="dot" id="hDb"></i>WMS · DB</span>
+    <span title="가짜 플릿 매니저(9090) 연결"><i class="dot" id="hFleet"></i>플릿 매니저</span>
+    <span title="3초마다 자동 새로고침"><i class="dot" id="hLive"></i>자동 새로고침 3초</span>
+  </div>
+</header>
+
+<main>
+  <section class="kpis">
+    <div class="kpi"><div class="label">진행 중 이송</div><div class="value" id="kActive">-</div><div class="hint">생성 · 전송 · 이동 중</div></div>
+    <div class="kpi" id="kCheckBox"><div class="label">확인 필요</div><div class="value" id="kCheck">-</div><div class="hint">재전송 또는 취소가 필요한 작업</div></div>
+    <div class="kpi"><div class="label">완료</div><div class="value" id="kDone">-</div><div class="hint">최근 50건 기준</div></div>
+    <div class="kpi"><div class="label">실패 · 취소</div><div class="value" id="kFail">-</div><div class="hint">최근 50건 기준</div></div>
+    <div class="kpi"><div class="label">가용 재고 / 예약</div><div class="value" id="kStock">-</div><div class="hint">이 법인 전체 수량</div></div>
+  </section>
+
+  <div class="grid">
+    <!-- 왼쪽: 재고, 입고·출고, 이력 -->
+    <div class="col">
+      <section class="card">
+        <div class="card-h">
+          <h2>재고</h2><span class="desc">행을 누르면 출고 지시에 채워져요</span>
+          <div class="right"><input id="stockFilter" placeholder="품목·로트·로케이션 검색" style="width:170px"></div>
+        </div>
+        <div class="tbl-wrap">
+          <table>
+            <thead><tr><th>로케이션</th><th>품목</th><th>로트</th><th class="num">수량</th><th class="num">예약</th><th class="num">가용</th></tr></thead>
+            <tbody id="stockBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-h">
+          <h2>작업 등록</h2>
+          <div class="tabs right" id="formTabs">
+            <button type="button" data-tab="issue" class="on">출고 지시 (AMR 이송)</button>
+            <button type="button" data-tab="receipt">입고</button>
+          </div>
+        </div>
+        <div class="card-b">
+          <form id="issueForm" autocomplete="off">
+            <label class="full">출고할 재고 (로케이션 · 품목 · 로트)
+              <select id="issueStock" required></select>
+            </label>
+            <label>수량 <input id="issueQty" type="number" min="1" value="10" required></label>
+            <label>보낼 곳 <select id="issueTo" required></select></label>
+            <div class="actions">
+              <button class="btn primary" type="submit">출고 지시</button>
+              <span class="formnote">가용 재고를 예약하고 플릿 매니저에 이송을 지시해요</span>
+            </div>
+          </form>
+          <form id="receiptForm" autocomplete="off" hidden>
+            <label>품목 <select id="rcItem" required></select></label>
+            <label>로트 번호 <input id="rcLot" required maxlength="30"></label>
+            <label>수량 <input id="rcQty" type="number" min="1" value="50" required></label>
+            <label>입고 로케이션 <select id="rcLoc" required></select></label>
+            <label class="full">작업자 <input id="rcBy" value="admin-ui" maxlength="50"></label>
+            <div class="actions">
+              <button class="btn primary" type="submit">입고 등록</button>
+              <span class="formnote">재고 증가와 이력 기록이 한 트랜잭션으로 처리돼요</span>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-h"><h2>최근 재고 변동 이력</h2><span class="desc">최신 15건</span></div>
+        <div class="tbl-wrap" style="max-height:300px">
+          <table>
+            <thead><tr><th>시각(현지)</th><th>유형</th><th>품목 · 로트</th><th class="num">수량</th><th>출발 → 도착</th><th>작업자</th></tr></thead>
+            <tbody id="txnBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <!-- 오른쪽: 이송 작업, 상세, 장애 모드 -->
+    <div class="col">
+      <section class="card">
+        <div class="card-h">
+          <h2>AMR 이송 작업</h2><span class="desc">최신 50건 · 3초마다 갱신</span>
+          <div class="right">
+            <select id="statusFilter">
+              <option value="">전체 상태</option>
+              <option value="NEEDS_CHECK">확인 필요</option>
+              <option value="CREATED">생성</option>
+              <option value="SENT">전송</option>
+              <option value="IN_PROGRESS">이동 중</option>
+              <option value="COMPLETED">완료</option>
+              <option value="FAILED">실패</option>
+              <option value="CANCELED">취소</option>
+            </select>
+          </div>
+        </div>
+        <div class="tbl-wrap" style="max-height:330px">
+          <table>
+            <thead><tr><th>작업번호</th><th>상태</th><th>품목 · 로트</th><th class="num">수량</th><th>출발 → 도착</th><th>로봇</th><th class="num">재시도</th><th>생성(현지)</th></tr></thead>
+            <tbody id="orderBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-h"><h2>작업 상세</h2><span class="desc" id="detailTitle">작업을 선택하세요</span></div>
+        <div class="card-b" id="detail"><div class="detail-empty">위 목록에서 작업을 누르면 상태, 오류, 플릿 매니저와 주고받은 기록이 시간순으로 나와요.</div></div>
+      </section>
+
+      <section class="card">
+        <div class="card-h">
+          <h2>장애 모드</h2><span class="desc">가짜 플릿 매니저에 일부러 장애를 일으켜요 (시연·테스트용)</span>
+          <div class="right"><span class="chaos-badge" id="chaosBadge">꺼짐</span><button class="btn small" id="chaosReset">전부 끄기</button></div>
+        </div>
+        <div class="card-b">
+          <div class="chaos">
+            <div class="ctl" data-key="acceptFailRate"><b>지시 접수 실패</b><small>이송 지시를 500으로 거부 → 자동 재시도 확인</small>
+              <div class="row"><input type="range" min="0" max="100" step="10" id="cAcceptFail"><output id="oAcceptFail">0%</output></div></div>
+            <div class="ctl" data-key="acceptDelayMs"><b>응답 지연</b><small>WMS 대기 한도는 5초 → 넘으면 시간 초과 처리</small>
+              <div class="row"><input type="range" min="0" max="8000" step="1000" id="cDelay"><output id="oDelay">0초</output></div></div>
+            <div class="ctl" data-key="robotFailRate"><b>로봇 이동 실패</b><small>이동 중 실패 보고 → 실패 처리·예약 해제</small>
+              <div class="row"><input type="range" min="0" max="100" step="10" id="cRobotFail"><output id="oRobotFail">0%</output></div></div>
+            <div class="ctl" data-key="duplicateCallbacks"><b>중복 콜백</b><small>같은 보고를 두 번 → 두 번째는 무시(멱등성)</small>
+              <div class="row"><label class="switch"><input type="checkbox" id="cDup"><span></span></label></div></div>
+            <div class="ctl" data-key="dropCompletedCallback"><b>완료 콜백 유실</b><small>완료 보고가 안 옴 → 대사 배치가 찾아서 완료</small>
+              <div class="row"><label class="switch"><input type="checkbox" id="cDrop"><span></span></label></div></div>
+          </div>
+          <div class="presets">
+            <span class="label">시연 시나리오</span>
+            <button class="btn small" data-preset="retry">일시 장애 후 회복</button>
+            <button class="btn small" data-preset="down">플릿 매니저 다운</button>
+            <button class="btn small" data-preset="slow">응답 6초 지연</button>
+            <button class="btn small" data-preset="drop">완료 보고 유실</button>
+            <button class="btn small" data-preset="robot">로봇 실패</button>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+</main>
+
+<div id="toasts"></div>
+
+<script>
+'use strict';
+
+/* =========================================================================
+   상태 (화면이 기억하는 값)
+   ========================================================================= */
+const state = {
+  plants: [],            // [{plantCode, plantName, timeZone}]
+  plant: null,           // 선택한 법인
+  items: [],
+  locations: [],
+  stocks: [],
+  orders: [],
+  selectedOrder: null,   // 선택한 작업번호
+  knownStatus: new Map(),// 작업번호 → 직전 상태 (바뀐 행을 깜빡이게 하려고)
+  chaos: null,
+};
+
+const STATUS_KO = {
+  CREATED: '생성', SENT: '전송', IN_PROGRESS: '이동 중', COMPLETED: '완료',
+  FAILED: '실패', NEEDS_CHECK: '확인 필요', CANCELED: '취소',
+};
+const TXN_KO = { RECEIPT: '입고', MOVE: '이동', ADJUST: '조정' };
+const ACTIVE = ['CREATED', 'SENT', 'IN_PROGRESS'];
+
+const $ = (id) => document.getElementById(id);
+
+/** HTML 특수문자 처리. 서버 응답을 화면에 그대로 넣으면 <script> 같은 글자가 실행될 수 있어서 막는다 */
+function esc(v) {
+  return String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+/* =========================================================================
+   서버 호출: 오류면 서버의 공통 오류 형식 {code, message}를 그대로 꺼내 보여준다
+   ========================================================================= */
+async function api(path, options = {}) {
+  const res = await fetch(path, {
+    ...options,
+    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+  });
+  const text = await res.text();
+  let body = null;
+  try { body = text ? JSON.parse(text) : null; } catch { body = text; }
+  if (!res.ok) {
+    const err = new Error(body && body.message ? body.message : `HTTP ${res.status}`);
+    err.code = body && body.code ? body.code : `HTTP_${res.status}`;
+    err.status = res.status;
+    throw err;
+  }
+  return body;
+}
+
+function toast(title, message, isError = false) {
+  const el = document.createElement('div');
+  el.className = 'toast' + (isError ? ' err' : '');
+  el.innerHTML = `<b>${esc(title)}</b>${esc(message || '')}`;
+  $('toasts').appendChild(el);
+  setTimeout(() => el.remove(), isError ? 6000 : 3500);
+}
+
+/* =========================================================================
+   시간: 서버는 UTC로 준다 → 선택한 법인의 현지 시간으로 바꿔서 보여준다
+   ========================================================================= */
+function tz() { return state.plant ? state.plant.timeZone : 'UTC'; }
+
+function fmt(iso, withDate = false) {
+  if (!iso) return '-';
+  const opt = { timeZone: tz(), hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' };
+  const time = new Intl.DateTimeFormat('ko-KR', opt).format(new Date(iso));
+  if (!withDate) return time;
+  // formatToParts: 나라별 날짜 표기 순서에 흔들리지 않게 월·일을 따로 꺼낸다
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: tz(), month: '2-digit', day: '2-digit' }).formatToParts(new Date(iso));
+  const get = (t) => parts.find((x) => x.type === t).value;
+  return `${get('month')}/${get('day')} ${time}`;
+}
+
+function tickClock() {
+  if (!state.plant) return;
+  const now = new Date();
+  const local = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: tz(), year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+  }).format(now);
+  const utc = now.toISOString().slice(11, 19);
+  $('clockLocal').textContent = `${local}`;
+  $('clockSub').textContent = `${state.plant.plantName} 현지 (${tz()}) · UTC ${utc}`;
+}
+
+/** 로트 번호 기본값: L + 현지 날짜 + -1 (예: L20261208-1) */
+function defaultLot() {
+  const d = new Intl.DateTimeFormat('sv-SE', { timeZone: tz() }).format(new Date()).replaceAll('-', '');
+  return `L${d}-1`;
+}
+
+/* =========================================================================
+   법인 선택
+   ========================================================================= */
+async function loadPlants() {
+  state.plants = await api('/api/plants');
+  $('plants').innerHTML = state.plants.map((p) =>
+    `<button type="button" data-plant="${esc(p.plantCode)}" title="${esc(p.plantName)} · ${esc(p.timeZone)}">${esc(p.plantCode)}</button>`).join('');
+  $('plants').onclick = (e) => {
+    const code = e.target.dataset.plant;
+    if (code) selectPlant(code);
+  };
+}
+
+async function selectPlant(code) {
+  state.plant = state.plants.find((p) => p.plantCode === code);
+  state.selectedOrder = null;
+  state.knownStatus.clear();
+  document.querySelectorAll('#plants button').forEach((b) => b.classList.toggle('on', b.dataset.plant === code));
+  try { localStorage.setItem('wms.plant', code); } catch { /* 저장 못 해도 동작에는 문제없음 */ }
+  tickClock();
+  renderDetail(null, []);
+  state.locations = await api(`/api/locations?plant=${encodeURIComponent(code)}`);
+  fillMasterSelects();
+  $('rcLot').value = defaultLot();
+  await refresh();
+}
+
+function fillMasterSelects() {
+  $('rcItem').innerHTML = state.items.map((i) =>
+    `<option value="${esc(i.itemCode)}">${esc(i.itemCode)} · ${esc(i.itemName)} (${esc(i.unit)})</option>`).join('');
+  const label = { RACK: '랙', LINE: '생산 라인', DOCK: '입출고장' };
+  const opt = (l) => `<option value="${esc(l.locCode)}">${esc(l.locCode)} · ${label[l.locType] || l.locType}</option>`;
+  // 입고: 생산 라인으로는 입고할 수 없다 (서버도 400으로 막지만 화면에서 미리 뺀다)
+  $('rcLoc').innerHTML = state.locations.filter((l) => l.locType !== 'LINE').map(opt).join('');
+  // 출고 도착지: 생산 라인을 맨 위로 (가장 흔한 흐름: 창고 → 라인 공급)
+  const sorted = [...state.locations].sort((a, b) => (a.locType === 'LINE' ? -1 : 0) - (b.locType === 'LINE' ? -1 : 0));
+  $('issueTo').innerHTML = sorted.map(opt).join('');
+}
+
+/* =========================================================================
+   주기적 새로고침 (3초)
+   ========================================================================= */
+let refreshing = false;
+async function refresh() {
+  if (!state.plant || refreshing) return;
+  refreshing = true;
+  const p = encodeURIComponent(state.plant.plantCode);
+  const status = $('statusFilter').value;
+  try {
+    const [stocks, orders, txns] = await Promise.all([
+      api(`/api/stocks?plant=${p}`),
+      api(`/api/transport-orders?plant=${p}&limit=50${status ? `&status=${status}` : ''}`),
+      api(`/api/stock-txns?plant=${p}&limit=15`),
+    ]);
+    state.stocks = stocks;
+    state.orders = orders;
+    renderStocks();
+    renderIssueOptions();
+    renderOrders();
+    renderTxns(txns);
+    renderKpis();
+    if (state.selectedOrder) await loadDetail(state.selectedOrder, true);
+    setDot('hLive', true);
+  } catch (e) {
+    setDot('hLive', false);
+  } finally {
+    refreshing = false;
+  }
+}
+
+async function checkHealth() {
+  try {
+    const h = await api('/api/health');
+    setDot('hDb', h.db === 'UP');
+  } catch { setDot('hDb', false); }
+  try {
+    state.chaos = await api('/api/admin/fleet-chaos');
+    setDot('hFleet', true);
+    renderChaos();
+  } catch { setDot('hFleet', false); }
+}
+
+function setDot(id, up) {
+  $(id).className = 'dot ' + (up ? 'up' : 'down');
+}
+
+/* =========================================================================
+   재고
+   ========================================================================= */
+function renderStocks() {
+  const q = $('stockFilter').value.trim().toLowerCase();
+  const rows = state.stocks.filter((s) =>
+    !q || [s.locCode, s.itemCode, s.itemName, s.lotNo].some((v) => String(v).toLowerCase().includes(q)));
+  $('stockBody').innerHTML = rows.length ? rows.map((s) => `
+    <tr data-key="${esc(stockKey(s))}" title="${esc(s.itemName)} · 마지막 변경 ${esc(fmt(s.updatedAt, true))}">
+      <td class="mono">${esc(s.locCode)}</td>
+      <td>${esc(s.itemCode)} <span class="muted">${esc(s.itemName)}</span></td>
+      <td class="mono">${esc(s.lotNo)}</td>
+      <td class="num">${s.qty}</td>
+      <td class="num">${s.reservedQty ? `<b style="color:var(--amber)">${s.reservedQty}</b>` : '0'}</td>
+      <td class="num ${s.availableQty === 0 ? 'avail-0' : ''}"><b>${s.availableQty}</b></td>
+    </tr>`).join('') : `<tr><td colspan="6" class="empty">재고가 없어요</td></tr>`;
+}
+
+function stockKey(s) { return `${s.locCode}|${s.itemCode}|${s.lotNo}`; }
+
+$('stockBody').onclick = (e) => {
+  const tr = e.target.closest('tr[data-key]');
+  if (!tr) return;
+  switchTab('issue');
+  $('issueStock').value = tr.dataset.key;
+  $('issueQty').focus();
+};
+$('stockFilter').oninput = renderStocks;
+
+/** 출고할 재고 선택 목록: 생산 라인이 아니고 가용 재고가 있는 것만 */
+function renderIssueOptions() {
+  const sel = $('issueStock');
+  const prev = sel.value;
+  const rows = state.stocks.filter((s) => s.availableQty > 0 && !isLine(s.locCode));
+  sel.innerHTML = rows.length
+    ? rows.map((s) => `<option value="${esc(stockKey(s))}">${esc(s.locCode)} · ${esc(s.itemCode)} · ${esc(s.lotNo)} (가용 ${s.availableQty})</option>`).join('')
+    : '<option value="">출고 가능한 재고가 없어요</option>';
+  if (rows.some((s) => stockKey(s) === prev)) sel.value = prev;
+}
+
+function isLine(locCode) {
+  const l = state.locations.find((x) => x.locCode === locCode);
+  return l ? l.locType === 'LINE' : false;
+}
+
+/* =========================================================================
+   이송 작업 목록
+   ========================================================================= */
+function renderOrders() {
+  const body = $('orderBody');
+  if (!state.orders.length) {
+    body.innerHTML = `<tr><td colspan="8" class="empty">이송 작업이 없어요. 왼쪽에서 출고 지시를 해 보세요.</td></tr>`;
+    return;
+  }
+  body.innerHTML = state.orders.map((o) => {
+    const before = state.knownStatus.get(o.orderNo);
+    const changed = before !== undefined && before !== o.status;
+    return `
+    <tr data-no="${esc(o.orderNo)}" class="${o.orderNo === state.selectedOrder ? 'sel' : ''} ${changed ? 'flash' : ''}">
+      <td class="mono">${esc(o.orderNo)}</td>
+      <td>${chip(o.status)}</td>
+      <td>${esc(o.itemCode)} <span class="muted mono">${esc(o.lotNo)}</span></td>
+      <td class="num">${o.qty}</td>
+      <td class="mono">${esc(o.fromLoc)} → ${esc(o.toLoc)}</td>
+      <td class="mono">${esc(o.robotId || '-')}</td>
+      <td class="num">${o.retryCount || ''}</td>
+      <td class="mono">${esc(fmt(o.createdAt))}</td>
+    </tr>`;
+  }).join('');
+  state.orders.forEach((o) => state.knownStatus.set(o.orderNo, o.status));
+}
+
+function chip(status) {
+  return `<span class="chip s-${esc(status)}">${esc(STATUS_KO[status] || status)}</span>`;
+}
+
+$('orderBody').onclick = (e) => {
+  const tr = e.target.closest('tr[data-no]');
+  if (!tr) return;
+  state.selectedOrder = tr.dataset.no;
+  document.querySelectorAll('#orderBody tr').forEach((r) => r.classList.toggle('sel', r === tr));
+  loadDetail(state.selectedOrder);
+};
+$('statusFilter').onchange = refresh;
+
+function renderKpis() {
+  const count = (fn) => state.orders.filter(fn).length;
+  $('kActive').textContent = count((o) => ACTIVE.includes(o.status));
+  const check = count((o) => o.status === 'NEEDS_CHECK');
+  $('kCheck').textContent = check;
+  $('kCheckBox').classList.toggle('alert', check > 0);
+  $('kDone').textContent = count((o) => o.status === 'COMPLETED');
+  $('kFail').textContent = count((o) => o.status === 'FAILED' || o.status === 'CANCELED');
+  const avail = state.stocks.reduce((a, s) => a + s.availableQty, 0);
+  const resv = state.stocks.reduce((a, s) => a + s.reservedQty, 0);
+  $('kStock').innerHTML = `${avail} <span style="font-size:15px;color:var(--amber)">/ ${resv}</span>`;
+}
+
+/* =========================================================================
+   작업 상세 + 연동 로그 타임라인
+   ========================================================================= */
+async function loadDetail(orderNo, silent = false) {
+  try {
+    const [order, logs] = await Promise.all([
+      api(`/api/transport-orders/${encodeURIComponent(orderNo)}`),
+      api(`/api/transport-orders/${encodeURIComponent(orderNo)}/logs`),
+    ]);
+    if (state.selectedOrder !== orderNo) return; // 기다리는 사이 다른 작업을 눌렀으면 버린다
+    renderDetail(order, logs);
+  } catch (e) {
+    if (!silent) toast('작업 조회 실패', e.message, true);
+  }
+}
+
+// 상세 화면을 3초마다 다시 그릴 때 입력 중이던 취소 사유가 지워지지 않게, 같은 내용이면 다시 그리지 않는다
+let lastDetailKey = '';
+
+function renderDetail(order, logs) {
+  if (!order) {
+    lastDetailKey = '';
+    $('detailTitle').textContent = '작업을 선택하세요';
+    $('detail').innerHTML = '<div class="detail-empty">위 목록에서 작업을 누르면 상태, 오류, 플릿 매니저와 주고받은 기록이 시간순으로 나와요.</div>';
+    return;
+  }
+  const key = JSON.stringify([order, logs.length]);
+  if (key === lastDetailKey) return;
+  lastDetailKey = key;
+
+  $('detailTitle').innerHTML = `<span class="mono">${esc(order.orderNo)}</span>`;
+  const needsCheck = order.status === 'NEEDS_CHECK';
+
+  // last_error는 마지막으로 난 오류를 계속 들고 있다. 이후 정상 완료됐다면 "이전 오류(복구됨)"으로 구분해서 보여준다
+  let banner = '';
+  if (needsCheck) {
+    banner = `<div class="banner warn"><b>확인 필요</b> · 자동 재시도를 모두 썼거나 플릿 매니저가 이 작업을 모릅니다. 현장 확인 후 재전송하거나 취소하세요.${order.lastError ? `<br><span class="mono">${esc(order.lastError)}</span>` : ''}</div>`;
+  } else if (order.lastError && order.status === 'FAILED') {
+    banner = `<div class="banner err"><b>오류</b> · <span class="mono">${esc(order.lastError)}</span></div>`;
+  } else if (order.lastError && order.status === 'CANCELED') {
+    // 취소할 때 서버가 취소 사유를 last_error 칸에 저장한다
+    banner = `<div class="banner old"><b>취소 사유</b> · ${esc(order.lastError)}</div>`;
+  } else if (order.lastError) {
+    banner = `<div class="banner old"><b>${order.status === 'COMPLETED' ? '이전 오류 (복구됨)' : '이전 오류'}</b> · <span class="mono">${esc(order.lastError)}</span></div>`;
+  }
+
+  const timeline = logs.length ? logs.map((l) => {
+    const ok = l.httpStatus != null && l.httpStatus >= 200 && l.httpStatus < 300;
+    const cls = l.direction === 'INBOUND' ? 'in' : (ok ? 'ok' : 'bad');
+    const statusTxt = l.httpStatus == null ? '<b style="color:var(--red)">응답 없음</b>' : `HTTP ${l.httpStatus}`;
+    const dirTxt = l.direction === 'OUTBOUND' ? 'WMS → 플릿' : '플릿 → WMS';
+    const summary = summarizeLog(l);
+    return `<li class="${cls}">
+      <div class="tl-head">
+        <span class="mono">${esc(fmt(l.createdAt))}</span>
+        <span class="tl-dir ${esc(l.direction)}">${dirTxt}</span>
+        <span class="mono">${esc(l.endpoint)}</span>
+        <span class="muted">${statusTxt}${l.durationMs != null ? ` · ${l.durationMs}ms` : ''}</span>
+      </div>
+      ${summary ? `<div class="tl-body">${esc(summary)}</div>` : ''}
+      <details><summary>요청·응답 원문</summary>
+        <div class="tl-body">요청: ${esc(l.requestBody || '-')}</div>
+        <div class="tl-body">응답: ${esc(l.responseBody || '-')}</div>
+      </details>
+    </li>`;
+  }).join('') : '<li class="muted">아직 기록이 없어요</li>';
+
+  $('detail').innerHTML = `
+    <dl class="facts">
+      <div><dt>상태</dt><dd>${chip(order.status)}</dd></div>
+      <div><dt>품목 · 로트</dt><dd>${esc(order.itemCode)} · <span class="mono">${esc(order.lotNo)}</span></dd></div>
+      <div><dt>수량</dt><dd>${order.qty}</dd></div>
+      <div><dt>출발 → 도착</dt><dd class="mono">${esc(order.fromLoc)} → ${esc(order.toLoc)}</dd></div>
+      <div><dt>로봇</dt><dd class="mono">${esc(order.robotId || '-')}</dd></div>
+      <div><dt>재시도</dt><dd>${order.retryCount}회</dd></div>
+      <div><dt>생성 · 전송</dt><dd class="mono">${esc(fmt(order.createdAt))} · ${esc(fmt(order.sentAt))}</dd></div>
+      <div><dt>완료</dt><dd class="mono">${esc(fmt(order.completedAt))}</dd></div>
+    </dl>
+    ${banner}
+    <div class="ops">
+      <button class="btn primary small" id="btnResend" ${needsCheck ? '' : 'disabled'}>재전송</button>
+      <input id="cancelReason" placeholder="취소 사유 (예: 현장 확인 결과 불필요)" ${needsCheck ? '' : 'disabled'} maxlength="150">
+      <button class="btn danger small" id="btnCancel" ${needsCheck ? '' : 'disabled'}>취소 · 예약 해제</button>
+    </div>
+    <div class="muted" style="font-size:11.5px;margin-bottom:8px">플릿 매니저와 주고받은 기록 (INTEGRATION_LOG, 시간순)</div>
+    <ul class="timeline">${timeline}</ul>`;
+
+  $('btnResend').onclick = () => adminAction(order.orderNo, 'resend');
+  $('btnCancel').onclick = () => adminAction(order.orderNo, 'cancel', { reason: $('cancelReason').value.trim() || null });
+}
+
+/** 로그 한 줄을 사람이 읽기 쉬운 문장으로 */
+function summarizeLog(l) {
+  try {
+    if (l.direction === 'INBOUND' && l.requestBody) {
+      const b = JSON.parse(l.requestBody);
+      const res = l.responseBody ? JSON.parse(l.responseBody) : {};
+      const RESULT_KO = { APPLIED: ' → 반영함', IGNORED: ' → 이미 처리된 보고라 무시함(중복)' };
+      const result = RESULT_KO[res.result] || (res.result ? ` → ${res.result}` : '');
+      return `${b.robotId || ''} 보고: ${STATUS_KO[b.status] || b.status}${b.message ? ` (${b.message})` : ''}${result}`;
+    }
+    if (l.responseBody && l.responseBody.startsWith('ERROR:')) return '응답 없음(접속 실패·시간 초과) → 재시도 대상';
+    if (l.endpoint === '/fleet/orders' && l.httpStatus >= 400) {
+      const b = JSON.parse(l.responseBody || '{}');
+      return `접수 거부${b.error ? `: ${b.error}` : ''}${l.httpStatus >= 500 || l.httpStatus === 429 ? ' → 재시도 대상' : ' → 재시도해도 같은 결과라 확인 필요'}`;
+    }
+    if (l.endpoint === '/fleet/orders' && l.httpStatus === 202) return '플릿 매니저가 이송 지시를 접수함';
+    if (l.endpoint.startsWith('GET') && l.httpStatus === 200) {
+      const b = JSON.parse(l.responseBody);
+      return `대사 배치 조회: 플릿 매니저 기록상 ${STATUS_KO[b.status] || b.status}`;
+    }
+    if (l.endpoint.startsWith('GET') && l.httpStatus === 404) return '대사 배치 조회: 플릿 매니저가 모르는 작업';
+  } catch { /* 형식이 다르면 요약 없이 원문만 보여준다 */ }
+  return '';
+}
+
+async function adminAction(orderNo, action, body) {
+  try {
+    const r = await api(`/api/transport-orders/${encodeURIComponent(orderNo)}/${action}`, {
+      method: 'POST', body: body ? JSON.stringify(body) : undefined,
+    });
+    toast(action === 'resend' ? '재전송했어요' : '취소했어요', `${orderNo} → ${STATUS_KO[r.status] || r.status}`);
+    lastDetailKey = '';
+    await refresh();
+  } catch (e) {
+    toast(action === 'resend' ? '재전송 실패' : '취소 실패', `${e.message} (${e.code})`, true);
+  }
+}
+
+/* =========================================================================
+   최근 이력
+   ========================================================================= */
+function renderTxns(txns) {
+  $('txnBody').innerHTML = txns.length ? txns.map((t) => `
+    <tr title="${esc(t.orderNo || '')}">
+      <td class="mono">${esc(fmt(t.createdAt, true))}</td>
+      <td class="t-${esc(t.txnType)}"><b>${esc(TXN_KO[t.txnType] || t.txnType)}</b></td>
+      <td>${esc(t.itemCode)} <span class="muted mono">${esc(t.lotNo)}</span></td>
+      <td class="num">${t.qty}</td>
+      <td class="mono">${esc(t.fromLoc || '-')} → ${esc(t.toLoc || '-')}</td>
+      <td class="mono">${esc(t.createdBy || '-')}</td>
+    </tr>`).join('') : `<tr><td colspan="6" class="empty">이력이 없어요</td></tr>`;
+}
+
+/* =========================================================================
+   입고 · 출고 등록
+   ========================================================================= */
+function switchTab(tab) {
+  document.querySelectorAll('#formTabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
+  $('issueForm').hidden = tab !== 'issue';
+  $('receiptForm').hidden = tab !== 'receipt';
+}
+$('formTabs').onclick = (e) => { if (e.target.dataset.tab) switchTab(e.target.dataset.tab); };
+
+$('issueForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const [fromLoc, itemCode, lotNo] = $('issueStock').value.split('|');
+  if (!itemCode) return toast('출고 불가', '출고할 재고를 선택하세요', true);
+  const btn = e.submitter; btn.disabled = true;
+  try {
+    const r = await api('/api/issues', {
+      method: 'POST',
+      body: JSON.stringify({
+        plantCode: state.plant.plantCode, itemCode, lotNo,
+        qty: Number($('issueQty').value), fromLoc, toLoc: $('issueTo').value,
+      }),
+    });
+    toast('출고 지시 완료', `${r.orderNo} · ${STATUS_KO[r.status] || r.status}`);
+    state.selectedOrder = r.orderNo;
+    lastDetailKey = '';
+    await refresh();
+  } catch (err) {
+    toast('출고 지시 실패', `${err.message} (${err.code})`, true);
+  } finally { btn.disabled = false; }
+};
+
+$('receiptForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const btn = e.submitter; btn.disabled = true;
+  try {
+    const r = await api('/api/receipts', {
+      method: 'POST',
+      body: JSON.stringify({
+        plantCode: state.plant.plantCode, itemCode: $('rcItem').value, lotNo: $('rcLot').value.trim(),
+        qty: Number($('rcQty').value), locCode: $('rcLoc').value, createdBy: $('rcBy').value.trim() || null,
+      }),
+    });
+    toast('입고 완료', `이력 번호 ${r.txnId} · 입고 후 수량 ${r.stockAfter?.qty ?? ''}`);
+    await refresh();
+  } catch (err) {
+    toast('입고 실패', `${err.message} (${err.code})`, true);
+  } finally { btn.disabled = false; }
+};
+
+/* =========================================================================
+   장애 모드 (WMS가 플릿 매니저로 중계)
+   ========================================================================= */
+const chaosInputs = {
+  acceptFailRate: { el: 'cAcceptFail', out: 'oAcceptFail', show: (v) => `${v}%` },
+  acceptDelayMs: { el: 'cDelay', out: 'oDelay', show: (v) => `${v / 1000}초` },
+  robotFailRate: { el: 'cRobotFail', out: 'oRobotFail', show: (v) => `${v}%` },
+  duplicateCallbacks: { el: 'cDup', bool: true },
+  dropCompletedCallback: { el: 'cDrop', bool: true },
+};
+
+function renderChaos() {
+  const c = state.chaos;
+  if (!c) return;
+  let anyOn = false;
+  for (const [key, cfg] of Object.entries(chaosInputs)) {
+    const el = $(cfg.el);
+    const v = c[key];
+    const on = cfg.bool ? !!v : Number(v) > 0;
+    anyOn = anyOn || on;
+    // 사용자가 슬라이더를 움직이는 중이면 덮어쓰지 않는다
+    if (document.activeElement !== el) {
+      if (cfg.bool) el.checked = !!v; else el.value = v;
+    }
+    if (cfg.out) $(cfg.out).textContent = cfg.show(Number(el.value));
+    el.closest('.ctl').classList.toggle('active', on);
+  }
+  const badge = $('chaosBadge');
+  badge.textContent = anyOn ? '장애 발생 중' : '꺼짐';
+  badge.classList.toggle('on', anyOn);
+}
+
+async function setChaos(patch, label) {
+  try {
+    state.chaos = await api('/api/admin/fleet-chaos', { method: 'POST', body: JSON.stringify(patch) });
+    renderChaos();
+    if (label) toast('장애 모드', label);
+  } catch (e) {
+    toast('장애 모드 변경 실패', e.message, true);
+  }
+}
+
+for (const [key, cfg] of Object.entries(chaosInputs)) {
+  const el = $(cfg.el);
+  if (cfg.bool) {
+    el.onchange = () => setChaos({ [key]: el.checked });
+  } else {
+    el.oninput = () => { $(cfg.out).textContent = cfg.show(Number(el.value)); };
+    el.onchange = () => setChaos({ [key]: Number(el.value) });
+  }
+}
+
+$('chaosReset').onclick = async () => {
+  try {
+    state.chaos = await api('/api/admin/fleet-chaos/reset', { method: 'POST' });
+    renderChaos();
+    toast('장애 모드', '모두 껐어요');
+  } catch (e) { toast('장애 모드 변경 실패', e.message, true); }
+};
+
+// 시연 시나리오: 한 번에 여러 스위치를 맞춘다 (나머지는 끈다)
+const OFF = { acceptFailRate: 0, acceptDelayMs: 0, robotFailRate: 0, duplicateCallbacks: false, dropCompletedCallback: false };
+const PRESETS = {
+  retry: [{ ...OFF, acceptFailRate: 50 }, '지시 50% 실패 · 출고하면 자동 재시도로 대부분 회복돼요'],
+  down: [{ ...OFF, acceptFailRate: 100 }, '지시 100% 실패 · 재시도 3번 후 "확인 필요"가 돼요'],
+  slow: [{ ...OFF, acceptDelayMs: 6000 }, '응답 6초 지연 · WMS는 5초에 포기하고 재시도해요'],
+  drop: [{ ...OFF, dropCompletedCallback: true }, '완료 보고 유실 · 약 20~30초 뒤 대사 배치가 완료 처리해요'],
+  robot: [{ ...OFF, robotFailRate: 100 }, '로봇 100% 실패 · 실패 처리되고 예약이 풀려요'],
+};
+document.querySelector('.presets').onclick = (e) => {
+  const p = PRESETS[e.target.dataset.preset];
+  if (p) setChaos(p[0], p[1]);
+};
+
+/* =========================================================================
+   시작
+   ========================================================================= */
+(async function init() {
+  try {
+    await loadPlants();
+    state.items = await api('/api/items');
+    let saved = null;
+    try { saved = localStorage.getItem('wms.plant'); } catch { /* 무시 */ }
+    // 마지막에 보던 법인 → 없으면 본사(KR-ASAN) → 없으면 첫 번째
+    const first = state.plants.find((p) => p.plantCode === saved)
+      || state.plants.find((p) => p.plantCode === 'KR-ASAN') || state.plants[0];
+    await selectPlant(first.plantCode);
+  } catch (e) {
+    toast('화면을 시작하지 못했어요', `${e.message} — WMS 서버와 DB가 켜져 있는지 확인하세요`, true);
+  }
+  checkHealth();
+  setInterval(tickClock, 1000);
+  setInterval(refresh, 3000);
+  setInterval(checkHealth, 5000);
+})();
+</script>
+</body>
+</html>
